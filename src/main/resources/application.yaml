@@ -12,6 +12,13 @@ spring:
       ddl-auto: update
     show-sql: true
     open-in-view: false
+  cloud:
+    openfeign:
+      client:
+        config:
+          exchangeRateApi:
+            connect-timeout: 3000   # ms
+            read-timeout: 5000      # ms
   h2:
     console:
       enabled: true
@@ -20,7 +27,7 @@ spring:
 exchange-rate:
   api:
     base-url: https://v6.exchangerate-api.com/v6
-    key: "*****"
+    key: ${EXCHANGE_RATE_API_KEY:3635bb7bf1393d87c4dd5155}
 
 
 #Abre http://localhost:8080/h2-console
