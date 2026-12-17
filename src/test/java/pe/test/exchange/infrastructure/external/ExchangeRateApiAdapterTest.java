@@ -115,20 +115,43 @@ class ExchangeRateApiAdapterTest {
     }
 
     @Test
-    void circuitoAbiertoFallaAlInstanteSinLlamarAlProveedor() {
+    void elCircuitoCuentaPeticionesNoIntentos() {
         when(client.getLatestRates("test-key", "USD")).thenThrow(feignError(503));
 
-        // 2 peticiones x 3 intentos = 6 fallos registrados -> el circuito se abre.
-        for (int i = 0; i < 2; i++) {
+        // Ventana de 4 peticiones, mínimo 4: 3 peticiones fallidas (9 intentos) aún no abren el circuito.
+        for (int i = 0; i < 3; i++) {
             assertThatThrownBy(() -> adapter.getRate(USD, PEN)).isInstanceOf(ExchangeRateUnavailableException.class);
         }
+        assertThat(circuitBreaker.getState()).isEqualTo(CircuitBreaker.State.CLOSED);
+        assertThat(circuitBreaker.getMetrics().getNumberOfFailedCalls()).isEqualTo(3);
+        verify(client, times(9)).getLatestRates("test-key", "USD");
+
+        // La 4ª petición fallida completa la ventana con 100 % de fallos -> se abre.
+        assertThatThrownBy(() -> adapter.getRate(USD, PEN)).isInstanceOf(ExchangeRateUnavailableException.class);
         assertThat(circuitBreaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
-        verify(client, times(4)).getLatestRates("test-key", "USD"); // se abrió al 4º fallo; no hubo más llamadas
+        verify(client, times(12)).getLatestRates("test-key", "USD");
+    }
+
+    @Test
+    void circuitoAbiertoFallaAlInstanteSinLlamarNiReintentar() {
+        circuitBreaker.transitionToOpenState();
 
         assertThatThrownBy(() -> adapter.getRate(USD, PEN))
                 .isInstanceOf(ExchangeRateUnavailableException.class)
                 .hasMessageContaining("temporalmente");
         verifyNoMoreInteractions(client);
+    }
+
+    @Test
+    void peticionRecuperadaConReintentoCuentaComoExito() {
+        when(client.getLatestRates("test-key", "USD"))
+                .thenThrow(timeout())
+                .thenReturn(new ExchangeRateApiResponse("success", "USD", Map.of("PEN", new BigDecimal("3.70")), null));
+
+        adapter.getRate(USD, PEN);
+
+        assertThat(circuitBreaker.getMetrics().getNumberOfSuccessfulCalls()).isEqualTo(1);
+        assertThat(circuitBreaker.getMetrics().getNumberOfFailedCalls()).isZero();
     }
 
     @Test

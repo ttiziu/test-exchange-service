@@ -48,6 +48,13 @@
             <artifactId>spring-cloud-starter-openfeign</artifactId>
         </dependency>
 
+        <!-- Documentación OpenAPI / Swagger UI (línea 3.x = compatible con Spring Boot 4) -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>3.3.0</version>
+        </dependency>
+
         <!-- Resiliencia (versión gestionada por el BOM de Spring Cloud) -->
         <dependency>
             <groupId>io.github.resilience4j</groupId>

@@ -136,9 +136,12 @@ class ExternalProviderIntegrationTest {
     void proveedorCaido_abreElCircuitoYDejaDeLlamarlo() throws Exception {
         PROVIDER.stubFor(get(LATEST_USD).willReturn(aResponse().withStatus(503)));
 
-        convertUsdToPen().andExpect(status().isServiceUnavailable());
-        convertUsdToPen().andExpect(status().isServiceUnavailable());
+        // El circuito cuenta peticiones: con ventana y mínimo de 4, la 4ª petición fallida lo abre.
+        for (int i = 0; i < 4; i++) {
+            convertUsdToPen().andExpect(status().isServiceUnavailable());
+        }
         assertThat(circuitBreaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
+        PROVIDER.verify(12, getRequestedFor(urlEqualTo(LATEST_USD))); // 4 peticiones x 3 intentos
         int callsWhenOpened = PROVIDER.findAll(anyRequestedFor(anyUrl())).size();
 
         convertUsdToPen()

@@ -17,8 +17,8 @@ public record ResilienceProperties(RetryProps retry, CircuitBreakerProps circuit
 
     /**
      * @param failureRateThreshold          % de fallos que abre el circuito
-     * @param slidingWindowSize             nº de llamadas recientes que se evalúan
-     * @param minimumNumberOfCalls          llamadas mínimas antes de calcular el % de fallos
+     * @param slidingWindowSize             nº de peticiones recientes que se evalúan (cada petición incluye sus reintentos)
+     * @param minimumNumberOfCalls          peticiones mínimas antes de calcular el % de fallos
      * @param waitDurationInOpenState       tiempo que el circuito permanece abierto
      * @param permittedCallsInHalfOpenState llamadas de prueba al pasar a semiabierto
      */

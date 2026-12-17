@@ -59,12 +59,14 @@ public class ExchangeRateApiAdapter implements ExchangeRateProvider {
     }
 
     private ExchangeRateApiResponse fetch(CurrencyCode base) {
-        // Orden: Retry(CircuitBreaker(llamada)) -> cada intento cuenta para el circuito;
-        // con el circuito abierto se falla al instante y no se reintenta.
-        Supplier<ExchangeRateApiResponse> call = CircuitBreaker.decorateSupplier(circuitBreaker,
+        // Orden: CircuitBreaker(Retry(llamada)).
+        // - El circuito cuenta PETICIONES, no intentos: una petición cuyos reintentos se agotan suma 1 fallo;
+        //   una que se recupera en un reintento suma 1 éxito.
+        // - Con el circuito abierto se falla al instante, sin llamar al proveedor ni reintentar.
+        Supplier<ExchangeRateApiResponse> withRetry = Retry.decorateSupplier(retry,
                 () -> client.getLatestRates(apiKey, base.value()));
         try {
-            return Retry.decorateSupplier(retry, call).get();
+            return CircuitBreaker.decorateSupplier(circuitBreaker, withRetry).get();
         } catch (CallNotPermittedException e) {
             log.warn("Circuit breaker abierto: no se llama a ExchangeRate-API");
             throw new ExchangeRateUnavailableException(

@@ -1,0 +1,27 @@
+# Perfil de PRODUCCIÓN: activar con SPRING_PROFILES_ACTIVE=prod.
+# Sin consola H2, sin logs SQL y con la conexión a BD tomada de variables de entorno (obligatorias).
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      # validate: Hibernate no modifica el esquema; se gestiona fuera (p. ej. con Flyway/Liquibase).
+      ddl-auto: ${DB_DDL_AUTO:validate}
+    show-sql: false
+  h2:
+    console:
+      enabled: false
+
+logging:
+  level:
+    root: INFO
+    org.hibernate.SQL: WARN
+
+# Documentación OpenAPI desactivada por defecto en producción (activable con SWAGGER_ENABLED=true).
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}

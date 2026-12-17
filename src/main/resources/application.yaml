@@ -1,16 +1,11 @@
+# Configuración común a todos los entornos.
+# Lo específico de cada entorno está en application-dev.yaml y application-prod.yaml.
 spring:
   application:
     name: test-exchange-service
-  datasource:
-    url: jdbc:h2:mem:testdb
-    driver-class-name: org.h2.Driver
-    username: sa
-    password: password
+  profiles:
+    default: dev                 # sin SPRING_PROFILES_ACTIVE se arranca en desarrollo
   jpa:
-    database-platform: org.hibernate.dialect.H2Dialect
-    hibernate:
-      ddl-auto: update
-    show-sql: true
     open-in-view: false
   cloud:
     openfeign:
@@ -19,10 +14,6 @@ spring:
           exchangeRateApi:
             connect-timeout: 3000   # ms
             read-timeout: 5000      # ms
-  h2:
-    console:
-      enabled: true
-      path: /h2-console
 
 exchange-rate:
   api:
@@ -33,12 +24,10 @@ exchange-rate:
     retry:
       max-attempts: 3            # 1 intento + 2 reintentos
       wait-duration: 300ms       # backoff exponencial: 300ms, 600ms
+    # El circuito envuelve al retry: cuenta PETICIONES (cada una con hasta 3 intentos), no intentos.
     circuit-breaker:
-      failure-rate-threshold: 50           # % de fallos que abre el circuito
-      sliding-window-size: 10              # últimas N llamadas evaluadas
-      minimum-number-of-calls: 5
+      failure-rate-threshold: 50           # se abre si fallan >= 50 % de las peticiones evaluadas
+      sliding-window-size: 10              # últimas 10 peticiones
+      minimum-number-of-calls: 5           # no se evalúa con menos de 5 peticiones
       wait-duration-in-open-state: 30s
       permitted-calls-in-half-open-state: 2
-
-
-#Abre http://localhost:8080/h2-console
