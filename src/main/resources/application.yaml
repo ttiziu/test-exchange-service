@@ -27,7 +27,18 @@ spring:
 exchange-rate:
   api:
     base-url: https://v6.exchangerate-api.com/v6
-    key: ${EXCHANGE_RATE_API_KEY:3635bb7bf1393d87c4dd5155}
+    # Obligatoria: se lee solo de la variable de entorno; la app no arranca sin ella.
+    key: ${EXCHANGE_RATE_API_KEY}
+  resilience:
+    retry:
+      max-attempts: 3            # 1 intento + 2 reintentos
+      wait-duration: 300ms       # backoff exponencial: 300ms, 600ms
+    circuit-breaker:
+      failure-rate-threshold: 50           # % de fallos que abre el circuito
+      sliding-window-size: 10              # últimas N llamadas evaluadas
+      minimum-number-of-calls: 5
+      wait-duration-in-open-state: 30s
+      permitted-calls-in-half-open-state: 2
 
 
 #Abre http://localhost:8080/h2-console

@@ -1,6 +1,7 @@
 package pe.test.exchange.application.exception;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -37,6 +38,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ExchangeRateUnavailableException.class)
     public ProblemDetail handleUnavailable(ExchangeRateUnavailableException ex) {
         return problem(HttpStatus.SERVICE_UNAVAILABLE, "Servicio externo no disponible", ex.getMessage());
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    public ProblemDetail handlePersistence(DataAccessException ex) {
+        log.error("Error de persistencia al registrar la conversión", ex);
+        return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Error de persistencia",
+                "No se pudo registrar la conversión; la operación no se completó");
     }
 
     @ExceptionHandler(Exception.class)

@@ -2,19 +2,27 @@ package pe.test.exchange.infrastructure.external;
 
 import feign.FeignException;
 import feign.Request;
+import feign.RetryableException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import org.junit.jupiter.api.Test;
 import pe.test.exchange.domain.exception.ExchangeRateUnavailableException;
 import pe.test.exchange.domain.exception.UnsupportedCurrencyException;
 import pe.test.exchange.domain.model.CurrencyCode;
+import pe.test.exchange.infrastructure.config.ResilienceConfig;
+import pe.test.exchange.infrastructure.config.ResilienceProperties;
 import pe.test.exchange.infrastructure.external.dto.ExchangeRateApiResponse;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class ExchangeRateApiAdapterTest {
@@ -23,7 +31,12 @@ class ExchangeRateApiAdapterTest {
     private static final CurrencyCode PEN = CurrencyCode.of("PEN");
 
     private final ExchangeRateApiClient client = mock(ExchangeRateApiClient.class);
-    private final ExchangeRateApiAdapter adapter = new ExchangeRateApiAdapter(client, "test-key");
+    // Mismas reglas que producción, con esperas mínimas para que el test sea rápido.
+    private final CircuitBreaker circuitBreaker = ResilienceConfig.buildCircuitBreaker(
+            new ResilienceProperties.CircuitBreakerProps(50, 4, 4, Duration.ofMinutes(1), 1));
+    private final ExchangeRateApiAdapter adapter = new ExchangeRateApiAdapter(client, "test-key",
+            ResilienceConfig.buildRetry(new ResilienceProperties.RetryProps(3, Duration.ofMillis(1))),
+            circuitBreaker);
 
     @Test
     void devuelveElTipoDeCambioDeLaMonedaDestino() {
@@ -69,10 +82,76 @@ class ExchangeRateApiAdapterTest {
                 .hasMessageContaining("quota-reached");
     }
 
+    @Test
+    void error5xxSeReintentaYSiSigueFallandoEsNoDisponible() {
+        when(client.getLatestRates("test-key", "USD")).thenThrow(feignError(500));
+
+        assertThatThrownBy(() -> adapter.getRate(USD, PEN))
+                .isInstanceOf(ExchangeRateUnavailableException.class);
+        verify(client, times(3)).getLatestRates("test-key", "USD");
+    }
+
+    @Test
+    void fallaTransitoriaSeRecuperaConElReintento() {
+        when(client.getLatestRates("test-key", "USD"))
+                .thenThrow(timeout())
+                .thenReturn(new ExchangeRateApiResponse("success", "USD", Map.of("PEN", new BigDecimal("3.70")), null));
+
+        assertThat(adapter.getRate(USD, PEN)).isEqualByComparingTo("3.70");
+        verify(client, times(2)).getLatestRates("test-key", "USD");
+    }
+
+    @Test
+    void erroresDeClienteNoSeReintentan() {
+        when(client.getLatestRates("test-key", "XYZ")).thenThrow(feignError(404));
+        when(client.getLatestRates("test-key", "USD")).thenThrow(feignError(403));
+
+        assertThatThrownBy(() -> adapter.getRate(CurrencyCode.of("XYZ"), PEN))
+                .isInstanceOf(UnsupportedCurrencyException.class);
+        assertThatThrownBy(() -> adapter.getRate(USD, PEN))
+                .isInstanceOf(ExchangeRateUnavailableException.class);
+        verify(client, times(1)).getLatestRates("test-key", "XYZ");
+        verify(client, times(1)).getLatestRates("test-key", "USD");
+    }
+
+    @Test
+    void circuitoAbiertoFallaAlInstanteSinLlamarAlProveedor() {
+        when(client.getLatestRates("test-key", "USD")).thenThrow(feignError(503));
+
+        // 2 peticiones x 3 intentos = 6 fallos registrados -> el circuito se abre.
+        for (int i = 0; i < 2; i++) {
+            assertThatThrownBy(() -> adapter.getRate(USD, PEN)).isInstanceOf(ExchangeRateUnavailableException.class);
+        }
+        assertThat(circuitBreaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
+        verify(client, times(4)).getLatestRates("test-key", "USD"); // se abrió al 4º fallo; no hubo más llamadas
+
+        assertThatThrownBy(() -> adapter.getRate(USD, PEN))
+                .isInstanceOf(ExchangeRateUnavailableException.class)
+                .hasMessageContaining("temporalmente");
+        verifyNoMoreInteractions(client);
+    }
+
+    @Test
+    void erroresDeClienteNoAbrenElCircuito() {
+        when(client.getLatestRates("test-key", "XYZ")).thenThrow(feignError(404));
+
+        for (int i = 0; i < 6; i++) {
+            assertThatThrownBy(() -> adapter.getRate(CurrencyCode.of("XYZ"), PEN))
+                    .isInstanceOf(UnsupportedCurrencyException.class);
+        }
+        assertThat(circuitBreaker.getState()).isEqualTo(CircuitBreaker.State.CLOSED);
+    }
+
+    private static RetryableException timeout() {
+        return new RetryableException(-1, "Read timed out", Request.HttpMethod.GET, (Long) null, request());
+    }
+
+    private static Request request() {
+        return Request.create(Request.HttpMethod.GET, "http://test", Map.of(), null, StandardCharsets.UTF_8, null);
+    }
+
     private static FeignException feignError(int status) {
-        Request request = Request.create(Request.HttpMethod.GET, "http://test", Map.of(), null,
-                StandardCharsets.UTF_8, null);
         return FeignException.errorStatus("getLatestRates",
-                feign.Response.builder().status(status).reason("error").request(request).headers(Map.of()).build());
+                feign.Response.builder().status(status).reason("error").request(request()).headers(Map.of()).build());
     }
 }
